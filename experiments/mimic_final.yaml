@@ -1,0 +1,53 @@
+# Final MIMIC-IV grid for the revision (decision of the author, 2026-11-29).
+# Copy of mimic_rerun.yaml with two changes only:
+#   1. literal_mode scaled_no_time: numeric values quantile-scaled, meds:time not used
+#      (step 2 of EXPERIMENT_PLAN: five-encoding comparison on Full top10; MIMIC-IV
+#      date shifting makes the absolute time uninformative; relative time adds
+#      nothing measurable once the LOS leakage is removed);
+#   2. the two LOS tasks replaced by the corrected first_48_in_{hospital,icu}_los_v2
+#      (the original ACES target window overlapped the input window; hospital v2
+#      subsample 2 topped up to 1000 patients, see changelog 2026-11-29).
+# Everything else (graphs meds2rdf v2.0.0, cohorts, labels, folds, model, training,
+# text) is identical to mimic_rerun. Output: runs/mimic_final (nothing overwritten).
+
+name: mimic_final
+description: Final grid, scaled_no_time, 11 MIMIC-IV tasks (corrected LOS) x Base/Partial/Full x entire/top10 x 5 subsamples, 10 folds.
+
+source:
+  root: ../meds-to-owl-examples/MIMIC
+  labels_dir: exp-1k-0.9   # checked identical to exp-1k before launch
+  graph_dirs:
+    base:    {entire: exp-1k-base,    top10: exp-1k-0.9-base}
+    partial: {entire: exp-1k-partial, top10: exp-1k-0.9-partial}
+    full:    {top10: exp-1k-0.9-full}
+
+tasks:
+  - {name: first_24_in_hospital_mortality, num_patients: 1000}
+  - {name: first_24_in_icu_mortality, num_patients: 1000}
+  - {name: first_48_in_hospital_mortality, num_patients: 1000}
+  - {name: first_48_in_icu_mortality, num_patients: 1000}
+  - {name: post_hospital_discharge_mortality_30d, num_patients: 1000}
+  - {name: post_hospital_discharge_mortality_1y, num_patients: 1000}
+  - {name: first_48_in_hospital_los_v2, num_patients: 1000}
+  - {name: first_48_in_icu_los_v2, num_patients: 1000}
+  - {name: readmission_30d, num_patients: 1000}
+  - {name: ckd_in_diabetics_within_5y_of_kidney_panel, num_patients: 1000}
+  - {name: myocardial_infarction_1-5y_phenotyping, num_patients: 886}
+
+schemas: [base, partial, full]
+prunings: [entire, top10]
+
+defaults:
+  seed: 0
+  model: {embed_dim: 32, hidden_dim: 32, num_layers: 2, num_bases: 8, embeddings: fixed_random}
+  train: {lr: 0.005, weight_decay: 0.0005, max_epochs: 2000, patience: 50, min_delta: 0.0001}
+  features: {include_text: true, literal_mode: separate, text_mode: concat}
+  evaluation: {folds: 10, split_seed: 77}
+  costs: {tracking_mode: process}
+
+variants:
+  scaled_no_time:
+    features: {literal_mode: scaled_no_time}
+
+output_root: runs
+cache_root: cache/preprocessed
