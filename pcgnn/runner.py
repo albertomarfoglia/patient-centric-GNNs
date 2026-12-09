@@ -149,7 +149,9 @@ def _execute(run: RunConfig, out: Path, cache_root: Path, folds_root: Path) -> N
         torch.manual_seed(run.seed * 1000 + k)
         with measure(run.costs, out, f"fold_{k}") as cost:
             model = RGCNLit(data.num_nodes, data.num_relations, num_outputs, data.is_code.cpu(),
-                            run.model, run.features, gen).to(device)
+                            run.model, run.features, gen,
+                            patient_dim=data.patient_x.shape[1] if hasattr(data, "patient_x") else 0,
+                            is_patient=data.is_patient.cpu()).to(device)
             result = train(model, data, patients[tr], y[tr], patients[va], y[va], run.train, binary)
             proba = predict_proba(model, data, patients[te], binary).cpu().numpy()
         t_inf = inference_time(model, data, run.costs.inference_repeats)

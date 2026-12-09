@@ -44,6 +44,7 @@ log = logging.getLogger(__name__)
 
 ONTO = "https://teamheka.github.io/meds-ontology#"
 HAS_SUBJECT = ONTO + "hasSubject"
+HAS_CODE = ONTO + "hasCode"
 NUMERIC_VALUE = ONTO + "numericValue"
 TIME = ONTO + "time"
 TEXT_PROPS = {ONTO + "codeString", ONTO + "codeDescription"}
@@ -172,6 +173,59 @@ def _quantile(seed: int) -> QuantileTransformer:
     return QuantileTransformer(output_distribution="uniform", random_state=seed)
 
 
+def _patient_features(ent: dict[str, int], value_arr: np.ndarray, timed: set[int],
+                      ev_subject: dict[int, int], ev_code: dict[int, str], seed: int,
+                      use_count: bool = True, use_static: bool = True):
+    """Patient-level features for literal_mode "scaled_no_time_patient".
+
+    Static events (no meds:time) are patient attributes: a numeric value
+    (e.g. MEDS_BIRTH -> age) becomes a column quantile-scaled over the patients
+    that have it (0 elsewhere) and is removed from the event's value slot; a
+    static code without a value (e.g. GENDER//F) becomes a 0/1 column. Column 0
+    is log(1 + number of timed events), quantile-scaled over patients.
+    use_count / use_static select the parts (ablations "_static" / "_count");
+    without use_static, static events keep their value and stay ordinary events.
+    Returns (value_arr without the moved static values, matrix (nodes x k),
+    column names). Rows of non-subject nodes are zero."""
+    events = [i for iri, i in ent.items() if iri.startswith(EVENT_IRI_PREFIX) and i in ev_subject]
+    subjects = np.array(sorted(set(ev_subject.values())), dtype=int)
+    n_timed = dict.fromkeys(subjects.tolist(), 0)
+    numeric: dict[str, dict[int, float]] = {}
+    present: dict[str, set[int]] = {}
+    for e in events:
+        s = ev_subject[e]
+        if e in timed:
+            n_timed[s] += 1
+            continue
+        if not use_static:
+            continue
+        code = ev_code.get(e, "unknown").removeprefix(CODE_IRI_PREFIX)
+        if not np.isnan(value_arr[e]):
+            numeric.setdefault(code, {})[s] = float(value_arr[e])
+            value_arr[e] = np.nan          # moved to the patient node, not duplicated
+        else:
+            present.setdefault(code, set()).add(s)
+
+    first = 1 if use_count else 0
+    cols = (["log_n_timed_events"] if use_count else []) + [f"value:{c}" for c in sorted(numeric)] \
+        + [f"has:{c}" for c in sorted(present)]
+    out = np.zeros((len(ent), len(cols)), dtype=np.float32)
+
+    def scaled(x: np.ndarray) -> np.ndarray:
+        if len(np.unique(x)) < 2:
+            return np.full_like(x, 0.5)
+        return _quantile(seed).fit_transform(x.reshape(-1, 1)).ravel()
+
+    if use_count:
+        out[subjects, 0] = scaled(np.log1p(np.array([n_timed[s] for s in subjects], dtype=np.float64)))
+    for j, c in enumerate(sorted(numeric), start=first):
+        ids = np.array(list(numeric[c]), dtype=int)
+        out[ids, j] = scaled(np.array([numeric[c][s] for s in ids]))
+    for j, c in enumerate(sorted(present), start=first + len(numeric)):
+        out[np.array(sorted(present[c]), dtype=int), j] = 1.0
+    return value_arr, out, cols
+
+
 def build_arrays(run: RunConfig) -> dict:
     f = run.features
     ent: dict[str, int] = {}
@@ -181,6 +235,10 @@ def build_arrays(run: RunConfig) -> dict:
     text: list[list[str]] = []
     legacy_time_ids: list[int] = []
     triples: list[tuple[int, int, int]] = []
+    patient_mode = f.literal_mode.startswith("scaled_no_time_patient")
+    timed: set[int] = set()                 # events with a meds:time triple
+    ev_subject: dict[int, int] = {}         # event node -> subject node
+    ev_code: dict[int, str] = {}            # event node -> code IRI
 
     def node(iri: str) -> int:
         idx = ent.get(iri)
@@ -196,6 +254,13 @@ def build_arrays(run: RunConfig) -> dict:
             h, t = t, h
         h_id, t_id = node(h), node(t)  # literal objects become nodes, as originally
         r_id = rel.setdefault(r, len(rel))
+        if patient_mode:
+            if r == HAS_SUBJECT:       # reversed above: h = subject, t = event
+                ev_subject[t_id] = h_id
+            elif r == HAS_CODE:
+                ev_code[h_id] = t
+            elif r == TIME:
+                timed.add(h_id)
 
         if r == NUMERIC_VALUE:
             value[h_id] = _float(t)
@@ -207,9 +272,9 @@ def build_arrays(run: RunConfig) -> dict:
                 legacy_time_ids.append(h_id)
             elif f.literal_mode == "scaled_relative":
                 time[h_id] = _timestamp_utc(t)   # made relative after the pass
-            elif f.literal_mode != "scaled_no_time":
+            elif not f.literal_mode.startswith("scaled_no_time"):
                 time[h_id] = ts
-            # scaled_no_time: the time is dropped (still not an edge, as in all modes)
+            # scaled_no_time(_patient): the time is dropped (still not an edge, as in all modes)
             continue
         if r in TEXT_PROPS and f.include_text:
             if f.text_mode == "legacy_last":
@@ -239,7 +304,14 @@ def build_arrays(run: RunConfig) -> dict:
                 time_arr[mask] = _quantile(run.seed).fit_transform(
                     time_arr[mask].reshape(-1, 1)).ravel()
 
-    if f.literal_mode in ("separate_scaled", "scaled_no_time", "scaled_relative"):
+    patient, patient_cols = None, None
+    if patient_mode:
+        # Before the value scaling, so that the moved static values do not enter it.
+        value_arr, patient, patient_cols = _patient_features(
+            ent, value_arr, timed, ev_subject, ev_code, run.seed,
+            use_count=not f.literal_mode.endswith("_static"), use_static=not f.literal_mode.endswith("_count"))
+
+    if f.literal_mode in ("separate_scaled", "scaled_relative") or f.literal_mode.startswith("scaled_no_time"):
         # Numeric values on one common [0, 1] scale (rank among all values),
         # independent of time_scaling.
         mask = ~np.isnan(value_arr)
@@ -254,6 +326,8 @@ def build_arrays(run: RunConfig) -> dict:
         "value": value_arr.astype(np.float32),
         "time": time_arr.astype(np.float32),
         "text": [" | ".join(x) if x else None for x in text],
+        "patient": patient,
+        "patient_columns": patient_cols,
     }
 
 
@@ -315,6 +389,8 @@ def ensure_preprocessed(run: RunConfig, cache_root: Path, device: str) -> Path:
         np.save(tmp / "time.npy", arrays["time"])
         if run.features.include_text:
             np.save(tmp / "text.npy", encode_text(arrays["text"], run, device))
+        if arrays.get("patient") is not None:
+            np.save(tmp / "patient.npy", arrays["patient"])
         for name in ("entities", "relations"):
             with open(tmp / f"{name}.tsv", "w") as fh:
                 fh.writelines(f"{i}\t{iri}\n" for iri, i in arrays[name].items())
@@ -325,6 +401,8 @@ def ensure_preprocessed(run: RunConfig, cache_root: Path, device: str) -> Path:
             "num_edges": int(len(arrays["triples"])),
             "num_code_nodes": sum(i.startswith(CODE_IRI_PREFIX) for i in arrays["entities"]),
         }
+        if arrays.get("patient_columns") is not None:
+            meta["patient_columns"] = arrays["patient_columns"]
         (tmp / "meta.json").write_text(json.dumps(meta, indent=2))
         (tmp / "DONE").touch()
         shutil.rmtree(out, ignore_errors=True)

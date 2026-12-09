@@ -1,0 +1,37 @@
+# Label-proximity sensitivity cohorts (Suppl. Table S16). Same settings as mimic_final.yaml.
+# These tasks are evaluated with nested selection only (python -m pcgnn.nested ... --schema full):
+# this spec provides their fold files (python -m pcgnn folds) and their settings, and has no grid
+# runs of its own (its top10 graph directories are not built).
+#   post_hospital_discharge_mortality_30d_noeol: prep/mimic/build_noeol_task.py
+#   ckd_in_diabetics_within_5y_of_kidney_panel_noprior: prep/mimic/cohorts/sensitivity.yaml
+
+name: mimic_sensitivity
+description: Label-proximity sensitivity cohorts (nested selection only).
+
+source:
+  root: data/mimic
+  labels_dir: exp-1k-0.9
+  graph_dirs:
+    full: {top10: exp-1k-0.9-full}
+
+tasks:
+  - {name: post_hospital_discharge_mortality_30d_noeol, num_patients: 1000}
+  - {name: ckd_in_diabetics_within_5y_of_kidney_panel_noprior, num_patients: 1000}
+
+schemas: [full]
+prunings: [top10]
+
+defaults:
+  seed: 0
+  model: {embed_dim: 32, hidden_dim: 32, num_layers: 2, num_bases: 8, embeddings: fixed_random}
+  train: {lr: 0.005, weight_decay: 0.0005, max_epochs: 2000, patience: 50, min_delta: 0.0001}
+  features: {include_text: true, literal_mode: separate, text_mode: concat}
+  evaluation: {folds: 10, split_seed: 77}
+  costs: {tracking_mode: process}
+
+variants:
+  scaled_no_time:
+    features: {literal_mode: scaled_no_time}
+
+output_root: runs
+cache_root: cache/preprocessed

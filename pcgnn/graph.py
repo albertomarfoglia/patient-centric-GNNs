@@ -61,6 +61,12 @@ def load_graph(run: RunConfig, cache: Path) -> Graph:
     if run.features.include_text:
         data.txt_x = torch.from_numpy(np.load(cache / "text.npy")).float()
         data.txt_mask = (data.txt_x.abs().sum(dim=1) != 0).float()
+    if (cache / "patient.npy").exists():      # literal_mode "scaled_no_time_patient"
+        data.patient_x = torch.from_numpy(np.load(cache / "patient.npy")).float()
+        data.patient_mask = torch.zeros(len(iris))
+        data.patient_mask[torch.as_tensor(patients)] = 1.0
     data.is_code = torch.tensor([iri.startswith(CODE_IRI_PREFIX) for iri in iris])
+    data.is_patient = torch.zeros(len(iris), dtype=torch.bool)   # subject nodes 0..num_patients-1
+    data.is_patient[torch.as_tensor(patients)] = True
     meta = json.loads((cache / "meta.json").read_text())
     return Graph(data=data, patient_nodes=patients, y=y, meta=meta)

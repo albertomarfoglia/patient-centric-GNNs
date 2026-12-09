@@ -43,14 +43,33 @@ import yaml
 #                    time (hours, <= 0), quantile-scaled. Prediction times are
 #                    read from the cohort's MEDS labels next to labels_path;
 #                    an event after its prediction time aborts preprocessing.
+#   "scaled_no_time_patient": as "scaled_no_time", plus patient-level features on
+#                    the subject node (revision, 2026-11-30): (i) static events
+#                    (no meds:time, e.g. MEDS_BIRTH with the age, GENDER//F) are
+#                    patient attributes, so their numeric value (quantile-scaled
+#                    over patients) or their presence (0/1) moves to the subject
+#                    node instead of being averaged with the timed events; (ii)
+#                    log(number of timed events), quantile-scaled, which mean
+#                    aggregation cannot recover. Only static codes present in the
+#                    graph are used, so SHAP pruning applies to them as well.
+#   "scaled_no_time_patient_static" / "scaled_no_time_patient_count": ablations of
+#                    the previous mode with only (i) the static attributes or only
+#                    (ii) the number of timed events on the subject node; in the
+#                    "count" variant static events stay ordinary events.
 LiteralMode = Literal["legacy_shared", "separate", "separate_scaled", "scaled_no_time",
-                      "scaled_relative"]
+                      "scaled_relative", "scaled_no_time_patient", "scaled_no_time_patient_static",
+                      "scaled_no_time_patient_count"]
 
 # Initial node representation (finding F6 and Reviewer 2, major comment 2):
 #   "fixed_random":   one random Xavier vector per node, not trained (first submission).
 #   "learnable_node": one trainable vector per node.
 #   "learnable_code": trainable vectors for meds:Code nodes, fixed random elsewhere.
-EmbeddingMode = Literal["fixed_random", "learnable_node", "learnable_code"]
+#   "fixed_random_zero_patient": as "fixed_random", but the subject (patient) nodes
+#                     start from zero (revision, 2026-11-30): the prediction target
+#                     is defined only by its events (and patient-level features, if
+#                     any), not by a random identity vector that no other node shares.
+#                     The random vectors of all other nodes are identical to "fixed_random".
+EmbeddingMode = Literal["fixed_random", "learnable_node", "learnable_code", "fixed_random_zero_patient"]
 
 # Text attached to a node (meds:codeString / meds:codeDescription):
 #   "legacy_last":  the last text literal seen for a node wins (first submission).
@@ -79,7 +98,7 @@ def _from_dict(cls, data: dict[str, Any] | None):
 
 @dataclass(frozen=True)
 class ModelConfig:
-    name: Literal["rgcn_lit"] = "rgcn_lit"
+    name: Literal["rgcn_lit", "gcn_lit"] = "rgcn_lit"
     embed_dim: int = 32
     hidden_dim: int = 32
     num_layers: int = 2  # number of RGCNConv layers, including the output layer
@@ -133,9 +152,11 @@ class CostConfig:
 class SourceConfig:
     """Where the RDF graphs and labels of one (schema, pruning) variant live.
 
-    Layout (as produced by meds-to-owl-examples):
+    Layout (as produced by prep/mimic, see the README):
         <root>/<graph_dir>/<task>/meds_<n>_<subsample>/*.nt[.gz]
         <root>/<labels_dir>/<task>/labels/outcomes_meds_TS_<n>_<subsample>.joblib
+    ``root`` is the data directory (e.g. ``data/mimic``); it is not part of the run's
+    config hash, so results do not depend on where the data are stored.
     """
 
     root: str
@@ -192,6 +213,16 @@ class RunConfig:
     features: FeatureConfig
     evaluation: EvalConfig
     costs: CostConfig
+    data_root: str = ""  # SourceConfig.root; excluded from the hash and the cache key
+
+    def _rel(self, path: str) -> str:
+        """``path`` relative to the data root (unchanged if it lies outside it)."""
+        if self.data_root:
+            try:
+                return Path(path).relative_to(self.data_root).as_posix()
+            except ValueError:
+                pass
+        return path
 
     @property
     def run_id(self) -> str:
@@ -203,7 +234,10 @@ class RunConfig:
     @property
     def config_hash(self) -> str:
         """Short hash of every setting that can change the result."""
-        payload = json.dumps(self.to_dict(), sort_keys=True, default=str)
+        d = self.to_dict()
+        d.pop("data_root")
+        d["graph_dir"], d["labels_path"] = self._rel(self.graph_dir), self._rel(self.labels_path)
+        payload = json.dumps(d, sort_keys=True, default=str)
         return hashlib.sha256(payload.encode()).hexdigest()[:12]
 
     @property
@@ -212,7 +246,7 @@ class RunConfig:
         training settings share them."""
         f = self.features
         payload = json.dumps(
-            [self.graph_dir, self.labels_path, self.num_patients, f.include_text, f.text_model,
+            [self._rel(self.graph_dir), self._rel(self.labels_path), self.num_patients, f.include_text, f.text_model,
              f.literal_mode, f.text_mode, f.time_scaling, self.seed],
             default=str,
         )
@@ -307,6 +341,7 @@ class ExperimentSpec:
                                 model=settings.model, train=settings.train,
                                 features=settings.features, evaluation=settings.evaluation,
                                 costs=settings.costs,
+                                data_root=str(root),
                             ))
         ids = [r.run_id for r in runs]
         dup = {i for i in ids if ids.count(i) > 1}
