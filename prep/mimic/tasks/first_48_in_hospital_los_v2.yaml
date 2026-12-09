@@ -1,0 +1,42 @@
+description: >-
+  Prediction of an in-**hospital** length of stay greater than 3 days from the data recorded up to
+  48 hours after admission (revision, 2026-11-29). Only patients still admitted, and alive, 48 hours
+  after admission are included. The label is discharge or death between 48 and 72 hours after
+  admission (true: length of stay <= 3 days). Replaces first_48_in_hospital_los, whose target window
+  started at the admission and overlapped the input window, so that positives were the patients
+  already discharged within the first 48 hours (label leakage). There is no exclusion gap: with a
+  48-hour input and a 3-day threshold, a 24-hour exclusion gap would leave only negatives.
+  Note that this task is in-**hospital** los, not in-**ICU** los which is a different task.
+
+predicates:
+  hospital_admission:
+    code: { regex: "HOSPITAL_ADMISSION//.*" }
+  hospital_discharge:
+    code: { regex: "HOSPITAL_DISCHARGE//.*" }
+  death:
+    code: MEDS_DEATH
+  discharge_or_death:
+    expr: or(hospital_discharge, death)
+
+trigger: hospital_admission
+
+windows:
+  stay:
+    start: trigger
+    end: start + 48h
+    start_inclusive: False
+    end_inclusive: True
+    has:
+      discharge_or_death: (None, 0)
+  input:
+    start: NULL
+    end: trigger + 48h
+    start_inclusive: True
+    end_inclusive: True
+    index_timestamp: end
+  target:
+    start: input.end
+    end: start + 24h
+    start_inclusive: False
+    end_inclusive: True
+    label: discharge_or_death

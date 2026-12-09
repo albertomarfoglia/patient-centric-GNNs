@@ -1,0 +1,11 @@
+# Label-proximity sensitivity check (Suppl. Table S16): CKD onset without prior CKD diagnoses.
+# The second check (30-day mortality without end-of-life codes) is derived from the article
+# cohort with build_noeol_task.py.
+experiments:
+  phenotyping:
+  - task: ckd_in_diabetics_within_5y_of_kidney_panel_noprior
+    sample_size: 1000
+    num_of_samples: 5
+    fixed_true: true
+    window: full
+    agg: 1w
