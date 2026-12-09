@@ -1,0 +1,75 @@
+# The 11 MIMIC-IV prediction tasks of the article (task definitions in ../tasks/).
+# Per task: sample_size patients per subsample, num_of_samples subsamples (seed 1234),
+# fixed_true (positives drawn independently for each subsample, so they may repeat across subsamples),
+# window (input window filter) and agg (aggregation of timed numeric values).
+experiments:
+  mortality:
+  - task: first_24_in_hospital_mortality_v2
+    sample_size: 1000
+    num_of_samples: 5
+    fixed_true: true
+    window: 24h
+    agg: 1d
+  - task: first_48_in_hospital_mortality_v2
+    sample_size: 1000
+    num_of_samples: 5
+    fixed_true: false
+    window: 48h
+    agg: 1d
+  - task: first_24_in_icu_mortality_v2
+    sample_size: 1000
+    num_of_samples: 5
+    fixed_true: true
+    window: 24h
+    agg: 1d
+  - task: first_48_in_icu_mortality_v2
+    sample_size: 1000
+    num_of_samples: 5
+    fixed_true: true
+    window: 48h
+    agg: 1d
+  - task: post_hospital_discharge_mortality_30d
+    sample_size: 1000
+    num_of_samples: 5
+    fixed_true: false
+    window: full
+    agg: 1w
+  - task: post_hospital_discharge_mortality_1y
+    sample_size: 1000
+    num_of_samples: 5
+    fixed_true: false
+    window: full
+    agg: 1mo
+  los:
+  - task: first_48_in_hospital_los_v2
+    sample_size: 1000
+    num_of_samples: 5
+    fixed_true: false
+    window: 48h
+    agg: 12h
+  - task: first_48_in_icu_los_v2
+    sample_size: 1000
+    num_of_samples: 5
+    fixed_true: false
+    window: 48h
+    agg: 12h
+  readmission:
+  - task: readmission_30d
+    sample_size: 1000
+    num_of_samples: 5
+    fixed_true: false
+    window: full
+    agg: 1w
+  phenotyping:
+  - task: ckd_in_diabetics_within_5y_of_kidney_panel
+    sample_size: 1000
+    num_of_samples: 5
+    fixed_true: true
+    window: full
+    agg: 1w
+  - task: myocardial_infarction_1-5y_phenotyping
+    sample_size: 886
+    num_of_samples: 5
+    fixed_true: true
+    window: full
+    agg: 1w

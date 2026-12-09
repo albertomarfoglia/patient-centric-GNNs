@@ -1,0 +1,19 @@
+# Labels, cohorts, tabular baselines and SHAP selection (prep/mimic, prep/neurovasc except
+# `convert`): ACES, MEDS-extract, XGBoost, SHAP, CodeCarbon. Python 3.12.
+# Versions of the environment used for the article.
+es-aces==0.7.3
+MEDS_extract==0.5.0
+MEDS_transforms==0.6.1
+meds==0.4.1
+numpy==2.0.0
+pandas==2.2.2
+polars==1.30.0
+scipy==1.16.3
+scikit-learn==1.5.1
+xgboost==3.2.0
+shap==0.51.0
+joblib==1.4.2
+omegaconf==2.3.0
+codecarbon==3.2.8
+matplotlib==3.10.9
+requests

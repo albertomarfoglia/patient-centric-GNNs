@@ -206,9 +206,25 @@ marimo/_static/
 marimo/_lsp/
 __marimo__/
 
-results*
-processed_data*
-
-*.old*
+# ---------------------------------------------------------------- this repository
+# Everything below is produced by the scripts (see README.md) or lives outside the repository.
+# data: MEDS cohorts, ACES labels, RDF graphs, tabular baselines, round-trip samples
+data/
+# pcgnn runner: run outputs, preprocessed caches, cross-validation folds (python -m pcgnn folds)
+runs/
+cache/
+folds/
+logs/
+# legacy NEUROVASC pipeline (Table S17): preprocessed graphs and per-seed results
+processed_data*/
+results*/
+# table builders and analyses
+paper/output/
+# cohort manifests contain MIMIC-IV identifiers: never commit them
+cohort_manifest*/
+# local material
+backup/
+meds_owl_JBI*/
+.claude/
 .vscode
-generation/mimic_external_codes
+*.old*

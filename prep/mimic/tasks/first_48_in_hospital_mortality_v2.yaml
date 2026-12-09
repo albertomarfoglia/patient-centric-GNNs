@@ -1,0 +1,57 @@
+# Revision 2026-12-04 (v2): copy of first_48_in_hospital_mortality.yaml with one added window, `stay`: the patient must still be
+# in the hospital stay and alive at the prediction time (no hospital discharge or death
+# between the trigger and trigger + 48h). In the original file a stay ending inside the input window was kept and
+# its target window ran to the next discharge or death, often an out-of-hospital death months later
+# (audit: meds_owl_JBI_2(1)/revision/experiments/mc4_audit/audit_summary.md). Same structure as the `stay`
+# window of the *_los_v2 tasks. Everything else is unchanged.
+description: >-
+  This file specifies the base configuration for the prediction of in hospital mortality, leveraging only the
+  first 48 hours of data after admission, with a 24 hour gap between the input window and the target window.
+  Patients who die or are discharged in the gap window are excluded. Note that this task is in-**hospital**
+  mortality, not in-**ICU** mortality or **30-day** mortality, which are different tasks.
+  Note that this task is predicting the outcome for a patient's entire hospital stay, not just the first 48
+  hours or the subsequent 48 hours after the trigger event. Imminent mortality (on various time-scales) are
+  different tasks.
+
+predicates:
+  hospital_admission:
+    code: { regex: "HOSPITAL_ADMISSION//.*" }
+  hospital_discharge:
+    code: { regex: "HOSPITAL_DISCHARGE//.*" }
+  death:
+    code: MEDS_DEATH
+  discharge_or_death:
+    expr: or(hospital_discharge, death)
+
+trigger: hospital_admission
+
+windows:
+  stay:
+    start: trigger
+    end: start + 48h
+    start_inclusive: False
+    end_inclusive: True
+    has:
+      hospital_discharge: (None, 0)
+      death: (None, 0)
+  input:
+    start: NULL
+    end: trigger + 48h
+    start_inclusive: True
+    end_inclusive: True
+    index_timestamp: end
+  gap:
+    start: input.end
+    end: start + 24h
+    start_inclusive: False
+    end_inclusive: True
+    has:
+      hospital_admission: (None, 0)
+      hospital_discharge: (None, 0)
+      death: (None, 0)
+  target:
+    start: gap.end
+    end: start -> discharge_or_death
+    start_inclusive: False
+    end_inclusive: True
+    label: death

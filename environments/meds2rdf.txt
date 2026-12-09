@@ -1,0 +1,10 @@
+# MEDS -> MEDS-RDF conversion of the article's graphs (prep/mimic/pipeline_steps.py convert,
+# prep/mimic/convert_nested.py, prep/neurovasc/prepare.py convert) and the SHACL check
+# (paper/shacl_check.py). meds2rdf v2.0.0 (tag commit 27f6e53). Python 3.12.
+meds2rdf @ git+https://github.com/TeamHeKA/meds2rdf.git@27f6e53637f1de0456852af579b4521d99cc87e8
+polars==1.44.2
+pyarrow==26.0.1
+rdflib==7.6.0
+pyshacl==0.40.2
+joblib==1.6.0
+PyYAML==6.0.4
