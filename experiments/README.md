@@ -4,14 +4,22 @@ Each YAML file in this folder is an **experiment spec**: it declares a grid of
 runs, and `pcgnn` executes them, records everything each run produced, and never
 overwrites earlier results.
 
+| Spec | Content |
+|---|---|
+| `mimic_final.yaml` | final grid of the article: 11 tasks, Base/Partial (entire, top 10%) and Full (top 10%) |
+| `mimic_sensitivity.yaml` | label-proximity sensitivity cohorts: folds and settings for `pcgnn.nested` |
+
+`neurovasc_seeded.py` runs NEUROVASC with the first-submission pipeline (`legacy/`); see the
+main README.
+
 ## Workflow
 
 ```bash
-python -m pcgnn list      experiments/mimic_rerun.yaml            # runs in the grid
-python -m pcgnn folds     experiments/mimic_rerun.yaml            # write shared folds (for tabular models too)
-python -m pcgnn run       experiments/mimic_rerun.yaml --gpus 0,1,2,3
-python -m pcgnn status    experiments/mimic_rerun.yaml            # pending / running / done / failed
-python -m pcgnn summarize experiments/mimic_rerun.yaml            # tables over folds and subsamples
+python -m pcgnn list      experiments/mimic_final.yaml            # runs in the grid
+python -m pcgnn folds     experiments/mimic_final.yaml            # write shared folds (for tabular models too)
+python -m pcgnn run       experiments/mimic_final.yaml --gpus 0,1,2,3
+python -m pcgnn status    experiments/mimic_final.yaml            # pending / running / done / failed
+python -m pcgnn summarize experiments/mimic_final.yaml            # tables over folds and subsamples
 ```
 
 `--filter REGEX` restricts any command to matching run ids, e.g.
@@ -28,22 +36,23 @@ unless `--retry-failed` is given.
 ## Spec format
 
 ```yaml
-name: mimic_rerun                 # results go to <output_root>/<name>/<run_id>/
+name: my_experiment               # results go to <output_root>/<name>/<run_id>/
 description: free text
 source:
-  root: ../meds-to-owl-examples/MIMIC
-  labels_dir: exp0-0.9            # <root>/<labels_dir>/<task>/labels/outcomes_meds_TS_<n>_<k>.joblib
+  root: data/mimic                # data directory; not part of the config hash
+  labels_dir: exp-1k-0.9          # <root>/<labels_dir>/<task>/labels/outcomes_meds_TS_<n>_<k>.joblib
   graph_dirs:                     # schema -> pruning -> <root>/<dir>/<task>/meds_<n>_<k>/*.nt
-    base: {entire: exp1-full, top10: exp1-0.9}
+    base: {entire: exp-1k-base, top10: exp-1k-0.9-base}
+    full: {top10: exp-1k-0.9-full}
 tasks:
   - {name: readmission_30d, num_patients: 1000, subsamples: [0, 1, 2, 3, 4]}
-schemas: [base]
-prunings: [entire, top10]
+schemas: [base, full]
+prunings: [entire, top10]         # combinations without a graph directory are skipped
 defaults:                         # see pcgnn/config.py for every option and its meaning
   seed: 0                         # run seed = seed + subsample
   model: {num_layers: 2, num_bases: 8, embeddings: fixed_random}
   train: {lr: 0.005, patience: 50}
-  features: {include_text: true, literal_mode: separate, text_mode: concat}
+  features: {include_text: true, literal_mode: scaled_no_time, text_mode: concat}
   evaluation: {folds: 10, split_seed: 77}
   costs: {tracking_mode: process}
 variants:
@@ -74,9 +83,10 @@ experiment name or variant instead.
 ## Shared folds
 
 `folds/<task>/n<N>_s<k>_<F>fold_seed<S>.json` holds the train/validation/test
-positions of every fold. The graph models and the tabular baselines
-(`meds-to-owl-examples/MIMIC/run_tabular_shared_folds.py`) read the same file,
-so patient assignments are identical across model families.
+positions of every fold (`python -m pcgnn folds SPEC`). The RGCN runs, the nested
+selection and the tabular baselines (`prep/mimic/nested_selection.py`,
+`nested_baselines.py`) read the same files, so patient assignments are identical
+across models.
 
 ## Parallel runs and cost measurement
 
@@ -85,9 +95,3 @@ a queue. Each worker sees only its GPU (`CUDA_VISIBLE_DEVICES`), and CodeCarbon
 in `process` mode then measures that process and that GPU only, so concurrent
 runs do not inflate each other's emissions. Durations can still be affected by
 contention for CPU cores; one run per GPU keeps this small.
-
-## Validation against the first submission
-
-`tests/test_legacy_equivalence.py` checks that, with the legacy settings
-(`experiments/legacy_check.yaml`), the refactored code builds the same graph
-and computes the same model outputs as the original pipeline.
